@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Spielab
+GenericName=Screen Casting
+Comment=Share your screen and audio with an Apple TV or AirPlay 2 TV
+Exec=spielab
+Icon=dev.spielab.Spielab
+Terminal=false
+Categories=AudioVideo;Video;
+Keywords=airplay;cast;mirror;screen;share;tv;roku;apple tv;
+StartupWMClass=dev.spielab.Spielab
+SingleMainWindow=true
