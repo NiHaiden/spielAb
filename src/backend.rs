@@ -185,7 +185,19 @@ impl Worker {
                 let config = quality.config();
                 let encoder = VideoEncoder::detect(config).await;
                 self.emit(Event::EncoderSelected(encoder.label().into()));
-                let session = self.session.as_mut().context("Connect to Apple TV first")?;
+                // Some receivers (e.g. Roku) close an idle control connection
+                // while the user is in the screen picker, so mirror over a
+                // fresh, verified one.
+                let mut old = self.session.take().context("Connect to Apple TV first")?;
+                let device = old.device.clone();
+                let _ = old.transport.close().await;
+                let credentials = self
+                    .store
+                    .load(&device)?
+                    .context("Pair with this receiver again")?;
+                let mut fresh = ControlSession::open(device).await?;
+                fresh.verify(&credentials).await?;
+                let session = self.session.insert(fresh);
                 let mut mirror = MirrorSession::setup_with_latency(
                     session,
                     config.width,
