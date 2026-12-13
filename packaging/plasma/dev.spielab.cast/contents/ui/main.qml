@@ -100,13 +100,17 @@ PlasmoidItem {
         });
     }
 
-    function start() {
+    // pick: show the desktop picker (screens and app windows) instead of
+    // reusing the last choice.
+    function start(pick) {
         if (!selectedName || running) {
             return;
         }
         let args = " start " + shq(selectedName) + " --quality=" + Plasmoid.configuration.quality;
         if (Plasmoid.configuration.extend) {
             args += " --extend";
+        } else if (pick) {
+            args += " --pick";
         }
         castState = "finding";
         castMessage = i18n("Looking for %1…", selectedName);
@@ -125,10 +129,6 @@ PlasmoidItem {
 
     function stop() {
         shell.run("systemctl --user stop " + unit, () => refreshStatus());
-    }
-
-    function forgetScreen() {
-        shell.run(findBin + '"$B" forget-screen', () => {});
     }
 
     function openApp() {
@@ -260,21 +260,25 @@ PlasmoidItem {
 
             RowLayout {
                 Layout.fillWidth: true
-                PlasmaComponents3.ToolButton {
+                PlasmaComponents3.Button {
                     visible: !root.running && !Plasmoid.configuration.extend
-                    icon.name: "edit-select"
-                    text: i18n("Choose another screen")
-                    onClicked: root.forgetScreen()
-                    PlasmaComponents3.ToolTip.text: i18n("Show the screen picker again next time")
+                    enabled: castButton.enabled
+                    icon.name: "window"
+                    text: i18n("Choose what to share…")
+                    onClicked: root.start(true)
+                    PlasmaComponents3.ToolTip.text: i18n("Pick a whole screen or a single app window, then cast")
                     PlasmaComponents3.ToolTip.visible: hovered
                 }
                 Item { Layout.fillWidth: true }
                 PlasmaComponents3.Button {
+                    id: castButton
                     icon.name: root.running ? "media-playback-stop" : "media-playback-start"
                     text: root.running ? i18n("Stop") : i18n("Cast")
                     enabled: root.running || (root.selectedName !== "" && !root.scanning
                              && root.receivers.some(r => r.name === root.selectedName && r.paired))
-                    onClicked: root.running ? root.stop() : root.start()
+                    onClicked: root.running ? root.stop() : root.start(false)
+                    PlasmaComponents3.ToolTip.text: root.running ? "" : i18n("Share what you chose last time")
+                    PlasmaComponents3.ToolTip.visible: hovered && !root.running
                 }
             }
         }

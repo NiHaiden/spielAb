@@ -32,12 +32,21 @@ async fn main() {
         Some("list") => list().await,
         Some("start") => match Options::parse(&args[1..]) {
             Ok(options) => {
-                let result = start(options).await;
-                match &result {
-                    Ok(()) => status("stopped", "Casting stopped"),
-                    Err(error) => status("error", &format!("{error:#}")),
+                match start(options).await {
+                    Ok(()) => {
+                        status("stopped", "Casting stopped");
+                        Ok(())
+                    }
+                    // Closing the desktop picker is a choice, not a failure.
+                    Err(error) if picker_cancelled(&error) => {
+                        status("stopped", "Sharing cancelled");
+                        Ok(())
+                    }
+                    Err(error) => {
+                        status("error", &format!("{error:#}"));
+                        Err(error)
+                    }
                 }
-                result
             }
             Err(error) => Err(error),
         },
@@ -100,6 +109,17 @@ impl Options {
         anyhow::ensure!(!options.name.is_empty(), "Name the receiver to cast to");
         Ok(options)
     }
+}
+
+fn picker_cancelled(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref::<ashpd::Error>(),
+            Some(ashpd::Error::Response(
+                ashpd::desktop::ResponseError::Cancelled
+            ))
+        )
+    })
 }
 
 /// Writes the status file atomically so readers never see a partial update.

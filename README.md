@@ -41,7 +41,7 @@ cargo run --locked
 ./scripts/install-desktop.sh
 ```
 
-This builds a release and installs `spielab` and `spielab-cast` to `~/.local/bin`, along with a launcher entry and icon. On KDE Plasma it also adds a **Spielab Cast** system tray widget: pick a paired TV and click **Cast**. The widget remembers the screen you chose, so later casts skip the picker. **Choose another screen** clears that choice. Remove everything with `./scripts/install-desktop.sh uninstall`.
+This builds a release and installs `spielab` and `spielab-cast` to `~/.local/bin`, along with a launcher entry and icon. On KDE Plasma it also adds a **Spielab Cast** system tray widget: pick a paired TV and click **Cast**. **Choose what to share…** opens the desktop picker, where you can pick a whole screen or a single app window. **Cast** reuses that choice and skips the picker. Remove everything with `./scripts/install-desktop.sh uninstall`.
 
 `spielab-cast` also works on its own: `spielab-cast list`, `spielab-cast start "TV name" --quality=1080p60`, and Ctrl+C to stop. Pair new receivers in the app first.
 
