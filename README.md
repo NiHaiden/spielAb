@@ -14,13 +14,15 @@ A native Rust + GPUI app for sharing a Linux Wayland desktop with Apple TV, incl
 
 Targets modern Apple TVs with HomeKit pairing and PTP timing. HEVC, NVENC, and legacy FairPlay/NTP receivers are not supported yet.
 
+Third-party AirPlay 2 receivers that use HomeKit pairing also work. Tested on a Roku TV (TCL, AirPlay 377.40, 1080p60). These receivers may not report a PTP clock, so Spielab falls back to a local timeline. Long sessions may drift slightly out of sync. Spielab doesn't send these receivers a volume change, so the TV keeps its current volume.
+
 ## Requirements
 
 - Linux with Wayland, Vulkan graphics drivers, PipeWire, and a working ScreenCast desktop portal.
 - Rust, a C linker, pkg-config, FreeType, Fontconfig, libxkbcommon, and libxkbcommon-x11.
 - GStreamer 1.22+ (`gst-launch-1.0`) with `pipewiresrc`, `queue`, `videoconvertscale`, `videorate`, `y4menc`, and `fdsink`. `pipewiresrc` must support `keepalive-time`.
 - FFmpeg with `libx264`, plus PipeWire's `pw-cat`. GPU encoding also requires `h264_vaapi`, a compatible VA-API driver, and access to `/dev/dri/renderD*`.
-- Apple TV on the same network with AirPlay enabled.
+- Apple TV, or another AirPlay 2 receiver, on the same network with AirPlay enabled.
 
 ## Run
 

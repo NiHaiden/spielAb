@@ -72,10 +72,13 @@ impl Clock {
         (self.nanos as i128 + delta).max(0) as u64
     }
     fn update(&mut self, response: &RtspResponse) -> Result<()> {
-        let received: u64 = response
-            .header("X-Apple-RequestReceivedTimestamp")
-            .context("Apple TV did not provide a media clock timestamp")?
-            .parse()?;
+        // Apple receivers report their media clock in these headers. Others
+        // (e.g. Roku) omit them; the local clock then keeps running from its
+        // current anchor rather than being reset.
+        let Some(received) = response.header("X-Apple-RequestReceivedTimestamp") else {
+            return Ok(());
+        };
+        let received: u64 = received.parse()?;
         let processing: u64 = response
             .header("X-Apple-ProcessingTime")
             .unwrap_or("0")
@@ -177,9 +180,10 @@ impl MirrorSession {
             .context("Mirroring control SETUP")?;
         control.mirror_uri = Some(uri.clone());
         let body = parse(response.body.as_deref().unwrap_or_default())?;
-        let timeline = get(&body, "timingPeerInfo")
-            .and_then(|v| integer(v, "ClockID"))
-            .context("Receiver did not negotiate PTP timeline")?;
+        let timeline = setup_timeline(&body).unwrap_or_else(|| {
+            eprintln!("Receiver did not report a PTP clock ID; using a local timeline");
+            0
+        });
         let mut clock = Clock {
             anchor: Instant::now(),
             nanos: 0,
@@ -304,12 +308,14 @@ impl MirrorSession {
             format!("DataStream-Salt{video_id}").as_bytes(),
             b"DataStream-Output-Encryption-Key",
         );
-        control
-            .request(RtspRequest::set_parameter_text(
-                &uri,
-                b"volume: 0.000000\r\n".to_vec(),
-            ))
-            .await?;
+        if sets_stream_volume(&control.device.model) {
+            control
+                .request(RtspRequest::set_parameter_text(
+                    &uri,
+                    b"volume: 0.000000\r\n".to_vec(),
+                ))
+                .await?;
+        }
         Ok(Self {
             video,
             video_cipher: ChaCha20Poly1305::new(&video_key.into()),
@@ -685,6 +691,39 @@ fn alac_verbatim(pcm: &[u8], output: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
+/// The receiver's PTP clock ID from a mirroring SETUP reply. Apple TVs include
+/// it; some third-party receivers (e.g. Roku) do not, and may send it later in
+/// an `updateTimingPeerInfo` event.
+fn setup_timeline(body: &Value) -> Option<u64> {
+    get(body, "timingPeerInfo")
+        .and_then(|v| integer(v, "ClockID"))
+        .filter(|id| *id != 0)
+}
+
+/// Whether to send `volume: 0` (unattenuated) when mirroring starts. Apple
+/// receivers apply AirPlay volume to the stream only, but third-party TVs map
+/// it onto their own volume, where 0 dB is 100%, so theirs is left untouched.
+fn sets_stream_volume(model: &str) -> bool {
+    model.starts_with("AppleTV") || model.starts_with("AudioAccessory")
+}
+
+/// Content-Length and optional CSeq from an event channel request's headers.
+fn event_headers(headers: &str) -> Result<(usize, Option<u32>)> {
+    let mut size = 0;
+    let mut cseq = None;
+    for line in headers.lines().skip(1) {
+        if let Some((key, value)) = line.split_once(':') {
+            if key.eq_ignore_ascii_case("Content-Length") {
+                size = value.trim().parse::<usize>()?;
+            }
+            if key.eq_ignore_ascii_case("CSeq") {
+                cseq = Some(value.trim().parse::<u32>()?);
+            }
+        }
+    }
+    Ok((size, cseq))
+}
+
 async fn serve_events(
     mut socket: TcpStream,
     secret: [u8; 32],
@@ -704,24 +743,11 @@ async fn serve_events(
         ensure!(pending.len() <= 1024 * 1024, "Event request exceeds limit");
         while let Some(boundary) = pending.windows(4).position(|s| s == b"\r\n\r\n") {
             ensure!(boundary <= 16384, "Event headers exceed limit");
-            let headers = std::str::from_utf8(&pending[..boundary])?;
-            let mut size = 0;
-            let mut cseq = None;
-            for line in headers.lines().skip(1) {
-                if let Some((key, value)) = line.split_once(':') {
-                    if key.eq_ignore_ascii_case("Content-Length") {
-                        size = value.trim().parse::<usize>()?;
-                    }
-                    if key.eq_ignore_ascii_case("CSeq") {
-                        cseq = Some(value.trim().parse::<u32>()?);
-                    }
-                }
-            }
+            let (size, cseq) = event_headers(std::str::from_utf8(&pending[..boundary])?)?;
             ensure!(size <= 1024 * 1024 - 16388, "Event body exceeds limit");
             if pending.len() < boundary + 4 + size {
                 break;
             }
-            let cseq = cseq.context("Event omitted CSeq")?;
             if size > 0
                 && let Ok(command) = parse(&pending[boundary + 4..boundary + 4 + size])
                 && get(&command, "type").and_then(Value::as_string) == Some("updateTimingPeerInfo")
@@ -732,10 +758,15 @@ async fn serve_events(
                 clock.lock().unwrap().timeline = id;
             }
             pending.drain(..boundary + 4 + size);
-            let response = format!("RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nContent-Length: 0\r\n\r\n");
-            socket
-                .write_all(&cipher.encrypt(response.as_bytes())?)
-                .await?;
+            // Only requests carry a CSeq to answer. Some receivers (e.g. Roku)
+            // also send unsequenced event frames, which need no reply.
+            if let Some(cseq) = cseq {
+                let response =
+                    format!("RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nContent-Length: 0\r\n\r\n");
+                socket
+                    .write_all(&cipher.encrypt(response.as_bytes())?)
+                    .await?;
+            }
         }
     }
 }
@@ -761,6 +792,67 @@ mod tests {
         let mut packet = Vec::new();
         alac_verbatim(pcm, &mut packet).unwrap();
         packet
+    }
+
+    #[test]
+    fn setup_timeline_is_optional_for_third_party_receivers() {
+        let apple = dict([(
+            "timingPeerInfo",
+            dict([("ClockID", number(0x1234_5678_9abc))]),
+        )]);
+        assert_eq!(setup_timeline(&apple), Some(0x1234_5678_9abc));
+        // Roku TV reply: timingPeerInfo without ClockID.
+        let roku = dict([(
+            "timingPeerInfo",
+            dict([("ID", "914d9161-4f9e-44de-95b3-d8eedd31dc41".into())]),
+        )]);
+        assert_eq!(setup_timeline(&roku), None);
+        assert_eq!(setup_timeline(&dict([])), None);
+    }
+
+    #[test]
+    fn clock_keeps_running_without_apple_timestamp_headers() {
+        let anchor = Instant::now();
+        let mut clock = Clock {
+            anchor,
+            nanos: 5_000_000_000,
+            timeline: 0,
+        };
+        let roku = RtspResponse::parse(
+            b"RTSP/1.0 200 OK\r\nCSeq: 7\r\nServer: AirTunes/377.40.00\r\n\r\n",
+        )
+        .unwrap();
+        clock.update(&roku).unwrap();
+        assert_eq!((clock.anchor, clock.nanos), (anchor, 5_000_000_000));
+
+        let apple = RtspResponse::parse(
+            b"RTSP/1.0 200 OK\r\nCSeq: 8\r\nX-Apple-RequestReceivedTimestamp: 1200\r\nX-Apple-ProcessingTime: 3\r\n\r\n",
+        )
+        .unwrap();
+        clock.update(&apple).unwrap();
+        assert_eq!(clock.nanos, 1_203_000_000);
+    }
+
+    #[test]
+    fn only_apple_receivers_get_unattenuated_volume() {
+        assert!(sets_stream_volume("AppleTV14,1"));
+        assert!(sets_stream_volume("AudioAccessory5,1"));
+        // Roku TV (TCL); 0 dB would set the TV itself to full volume.
+        assert!(!sets_stream_volume("P103X"));
+        assert!(!sets_stream_volume(""));
+    }
+
+    #[test]
+    fn event_headers_accept_missing_cseq() {
+        assert_eq!(
+            event_headers("POST /command RTSP/1.0\r\nCSeq: 3\r\nContent-Length: 42").unwrap(),
+            (42, Some(3))
+        );
+        assert_eq!(
+            event_headers("POST /command RTSP/1.0\r\nContent-Length: 10").unwrap(),
+            (10, None)
+        );
+        assert!(event_headers("POST /command RTSP/1.0\r\nCSeq: x").is_err());
     }
 
     #[test]
