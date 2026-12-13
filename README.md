@@ -35,6 +35,16 @@ cargo run --locked
 3. In the desktop picker, **single-click one source, then press Share**. Avoid double-clicking on KDE to avoid a known portal crash.
 4. Click **Start sharing**. System audio is included automatically.
 
+### Install as a desktop app
+
+```sh
+./scripts/install-desktop.sh
+```
+
+This builds a release and installs `spielab` and `spielab-cast` to `~/.local/bin`, along with a launcher entry and icon. On KDE Plasma it also adds a **Spielab Cast** system tray widget: pick a paired TV and click **Cast**. The widget remembers the screen you chose, so later casts skip the picker. **Choose another screen** clears that choice. Remove everything with `./scripts/install-desktop.sh uninstall`.
+
+`spielab-cast` also works on its own: `spielab-cast list`, `spielab-cast start "TV name" --quality=1080p60`, and Ctrl+C to stop. Pair new receivers in the app first.
+
 Use **Disconnect / Cancel** at the top right, or Escape, to stop. **Settings → Appearance** controls dark mode. Disconnecting also removes any temporary extended display.
 
 Pairing and preferences live in `$XDG_STATE_HOME/spielab` or `~/.local/state/spielab`. Override with `SPIELAB_STATE_DIR`. The optional `./scripts/run.sh` uses the checkout's `.cargo-home` cache by default and reuses `.state` when present.

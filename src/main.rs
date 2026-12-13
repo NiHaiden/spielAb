@@ -830,11 +830,7 @@ fn main() -> anyhow::Result<()> {
         std::env::var_os("WAYLAND_DISPLAY").is_some(),
         "Spielab requires a Wayland session (WAYLAND_DISPLAY is unset)"
     );
-    let state_directory = std::env::var_os("SPIELAB_STATE_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("XDG_STATE_HOME").map(|p| PathBuf::from(p).join("spielab")))
-        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state/spielab")))
-        .ok_or_else(|| anyhow::anyhow!("Set SPIELAB_STATE_DIR or XDG_STATE_HOME"))?;
+    let state_directory = spielab::settings::state_directory()?;
     let preferences_path = state_directory.join("preferences.json");
     let backend = Backend::start(state_directory)?;
     Application::new().run(move |cx: &mut App| {
