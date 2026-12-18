@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$project_root"
 export CARGO_HOME="${CARGO_HOME:-$project_root/.cargo-home}"
 
@@ -8,4 +8,4 @@ export CARGO_HOME="${CARGO_HOME:-$project_root/.cargo-home}"
 if [[ -d "$project_root/.state" && -z "${SPIELAB_STATE_DIR:-}" ]]; then
     export SPIELAB_STATE_DIR="$project_root/.state"
 fi
-exec cargo run --locked --bin spielab -- "$@"
+exec cargo run --locked -p spielab --bin spielab -- "$@"

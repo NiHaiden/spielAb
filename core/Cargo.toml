@@ -1,0 +1,32 @@
+[package]
+name = "spielab-core"
+description = "Platform-independent AirPlay 2 screen mirroring sender: pairing, session setup, encryption and packetization"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tokio.workspace = true
+airplay-core.workspace = true
+airplay-discovery.workspace = true
+airplay-rtsp = { git = "https://github.com/lmcgartland/airplay2-rs", rev = "a7f019fe6246ebd9701201a8a5c31e9a15243956" }
+airplay-pairing = { git = "https://github.com/lmcgartland/airplay2-rs", rev = "a7f019fe6246ebd9701201a8a5c31e9a15243956" }
+airplay-crypto = { git = "https://github.com/lmcgartland/airplay2-rs", rev = "a7f019fe6246ebd9701201a8a5c31e9a15243956" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+plist = "1"
+hkdf = "0.12"
+sha2 = "0.10"
+chacha20poly1305 = "0.10"
+rand = "0.8"
+
+[dev-dependencies]
+symphonia-codec-alac = "0.5.5"
+symphonia-core = "0.5.5"
+tempfile = "3"
+
+[dev-dependencies.tokio]
+workspace = true
+features = ["test-util"]

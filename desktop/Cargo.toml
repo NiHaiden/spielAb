@@ -1,0 +1,36 @@
+[package]
+name = "spielab"
+description = "A native Wayland AirPlay sender built with Rust and GPUI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+default-run = "spielab"
+
+[features]
+default = ["gui"]
+gui = ["dep:gpui"]
+
+[dependencies]
+spielab-core.workspace = true
+anyhow.workspace = true
+airplay-core.workspace = true
+airplay-discovery.workspace = true
+async-channel = "2"
+tokio = { workspace = true, features = ["process", "signal"] }
+gpui = { version = "=0.2.2", default-features = false, features = ["wayland"], optional = true }
+ashpd = { version = "0.12.3", default-features = false, features = ["async-std"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[[bin]]
+name = "spielab"
+path = "src/main.rs"
+required-features = ["gui"]
+
+[[bin]]
+name = "spielab-cast"
+path = "src/bin/spielab-cast.rs"
