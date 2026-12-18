@@ -55,6 +55,30 @@ impl ScreenCapture {
     }
 
     pub async fn select_mode(mode: CaptureMode) -> Result<Self> {
+        Ok(Self::select_inner(mode, None, PersistMode::DoNot).await?.0)
+    }
+
+    /// Like [`Self::select_mode`], but reuses a previous portal choice when
+    /// `restore_token` is still valid, so the desktop picker is skipped. Returns
+    /// the token to pass next time. Extended (virtual) displays cannot be
+    /// restored and always show the picker.
+    pub async fn select_restorable(
+        mode: CaptureMode,
+        restore_token: Option<&str>,
+    ) -> Result<(Self, Option<String>)> {
+        match mode {
+            CaptureMode::Mirror => {
+                Self::select_inner(mode, restore_token, PersistMode::ExplicitlyRevoked).await
+            }
+            CaptureMode::Extend => Self::select_inner(mode, None, PersistMode::DoNot).await,
+        }
+    }
+
+    async fn select_inner(
+        mode: CaptureMode,
+        restore_token: Option<&str>,
+        persist: PersistMode,
+    ) -> Result<(Self, Option<String>)> {
         let portal = Screencast::new()
             .await
             .context("ScreenCast portal unavailable")?;
@@ -88,8 +112,8 @@ impl ScreenCapture {
                     // avoids that reentrant acceptance path. Still require one
                     // stream below; never silently choose among multiple.
                     true,
-                    None,
-                    PersistMode::DoNot,
+                    restore_token,
+                    persist,
                 )
                 .await?
                 .response()?;
@@ -112,18 +136,22 @@ impl ScreenCapture {
                 "The desktop did not return a virtual monitor; extended display was not created"
             );
             let size = stream.size();
+            let token = selection.restore_token().map(ToOwned::to_owned);
             let remote = portal.open_pipe_wire_remote(session).await?;
-            Ok::<_, anyhow::Error>((remote, node_id, size))
+            Ok::<_, anyhow::Error>((remote, node_id, size, token))
         }
         .await;
         match result {
-            Ok((remote, node_id, size)) => Ok(Self {
-                session: guard,
-                remote,
-                node_id,
-                size,
-                mode,
-            }),
+            Ok((remote, node_id, size, token)) => Ok((
+                Self {
+                    session: guard,
+                    remote,
+                    node_id,
+                    size,
+                    mode,
+                },
+                token,
+            )),
             Err(error) => {
                 let _ = guard.close().await;
                 Err(error)

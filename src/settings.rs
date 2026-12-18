@@ -143,3 +143,14 @@ impl CaptureMode {
         }
     }
 }
+
+/// Where pairing credentials and preferences live: `$SPIELAB_STATE_DIR`, else
+/// `$XDG_STATE_HOME/spielab`, else `~/.local/state/spielab`.
+pub fn state_directory() -> anyhow::Result<std::path::PathBuf> {
+    use std::path::PathBuf;
+    std::env::var_os("SPIELAB_STATE_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_STATE_HOME").map(|p| PathBuf::from(p).join("spielab")))
+        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state/spielab")))
+        .ok_or_else(|| anyhow::anyhow!("Set SPIELAB_STATE_DIR or XDG_STATE_HOME"))
+}

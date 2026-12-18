@@ -1,0 +1,17 @@
+{
+    "KPlugin": {
+        "Id": "dev.spielab.cast",
+        "Name": "Spielab Cast",
+        "Description": "Cast your screen to an Apple TV or AirPlay 2 TV",
+        "Icon": "dev.spielab.Spielab",
+        "Category": "System Information",
+        "License": "GPL-2.0-only",
+        "Version": "0.1",
+        "EnabledByDefault": true,
+        "Website": "https://github.com/NiHaiden/spielAb"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationArea": "true",
+    "X-Plasma-NotificationAreaCategory": "Hardware"
+}

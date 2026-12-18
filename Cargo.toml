@@ -12,7 +12,7 @@ gui = ["dep:gpui"]
 [dependencies]
 anyhow = "1"
 async-channel = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "macros", "io-util", "process"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "macros", "io-util", "process", "signal"] }
 gpui = { version = "=0.2.2", default-features = false, features = ["wayland"], optional = true }
 airplay-core = { git = "https://github.com/lmcgartland/airplay2-rs", rev = "a7f019fe6246ebd9701201a8a5c31e9a15243956" }
 airplay-discovery = { git = "https://github.com/lmcgartland/airplay2-rs", rev = "a7f019fe6246ebd9701201a8a5c31e9a15243956" }
@@ -58,3 +58,7 @@ opt-level = 3
 name = "spielab"
 path = "src/main.rs"
 required-features = ["gui"]
+
+[[bin]]
+name = "spielab-cast"
+path = "src/bin/spielab-cast.rs"
