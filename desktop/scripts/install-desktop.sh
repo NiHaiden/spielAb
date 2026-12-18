@@ -25,8 +25,8 @@ fi
 
 cd "$project_root"
 cargo build --release --locked --bins
-install -Dm755 target/release/spielab "$bin_dir/spielab"
-install -Dm755 target/release/spielab-cast "$bin_dir/spielab-cast"
+install -Dm755 ../target/release/spielab "$bin_dir/spielab"
+install -Dm755 ../target/release/spielab-cast "$bin_dir/spielab-cast"
 install -Dm644 "packaging/$app_id.svg" "$data_dir/icons/hicolor/scalable/apps/$app_id.svg"
 # Point Exec at the installed binary so the launcher works even when
 # ~/.local/bin is not on the desktop session's PATH.

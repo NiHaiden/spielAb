@@ -2,8 +2,9 @@
 use crate::capture::ScreenCapture;
 use crate::settings::{VideoConfig, VideoQuality};
 use anyhow::{Context, Result, ensure};
+pub use spielab_core::media::VideoFrame;
+use spielab_core::media::{AUDIO_PACKET_BYTES, MediaSource};
 use std::{
-    ops::Range,
     os::{fd::AsRawFd, unix::process::CommandExt},
     process::Stdio,
 };
@@ -104,39 +105,6 @@ pub struct VideoCapture {
     packet_metadata: String,
     pub width: u32,
     pub height: u32,
-}
-
-/// Keep the encoder packet intact while exposing its NAL units without copying.
-pub(crate) struct VideoFrame {
-    packet: Vec<u8>,
-    nals: Vec<Range<usize>>,
-}
-
-impl VideoFrame {
-    fn from_packet(packet: Vec<u8>) -> Result<Self> {
-        let mut cursor = start_code(&packet, 0).context("Encoder returned non-Annex-B video")?;
-        ensure!(cursor.0 == 0, "Unexpected data before H.264 start code");
-        let mut nals = Vec::new();
-        loop {
-            let begin = cursor.0 + cursor.1;
-            let next = start_code(&packet, begin);
-            let end = next.map_or(packet.len(), |(offset, _)| offset);
-            ensure!(end > begin, "Empty H.264 NAL unit");
-            if packet[begin] & 31 != 9 {
-                nals.push(begin..end);
-            }
-            match next {
-                Some(next) => cursor = next,
-                None => break,
-            }
-        }
-        ensure!(!nals.is_empty(), "Encoded packet has no video NAL units");
-        Ok(Self { packet, nals })
-    }
-
-    pub(crate) fn iter(&self) -> impl ExactSizeIterator<Item = &[u8]> {
-        self.nals.iter().map(|range| &self.packet[range.clone()])
-    }
 }
 
 fn screen_video_filters(config: VideoConfig) -> [String; 8] {
@@ -366,7 +334,7 @@ impl VideoCapture {
             .collect())
     }
 
-    pub(crate) async fn frame_packet(&mut self) -> Result<VideoFrame> {
+    pub async fn frame_packet(&mut self) -> Result<VideoFrame> {
         loop {
             self.packet_metadata.clear();
             let read = self
@@ -412,16 +380,10 @@ fn packet_size(line: &str) -> Result<Option<usize>> {
     Ok(Some(size))
 }
 
-fn start_code(data: &[u8], from: usize) -> Option<(usize, usize)> {
-    (from..data.len().saturating_sub(2)).find_map(|index| {
-        if data.get(index..index + 4) == Some(&[0, 0, 0, 1]) {
-            Some((index, 4))
-        } else if data.get(index..index + 3) == Some(&[0, 0, 1]) {
-            Some((index, 3))
-        } else {
-            None
-        }
-    })
+impl MediaSource<VideoFrame> for VideoCapture {
+    fn next(&mut self) -> impl std::future::Future<Output = Result<VideoFrame>> + Send {
+        self.frame_packet()
+    }
 }
 
 impl Drop for VideoCapture {
@@ -473,12 +435,18 @@ impl AudioCapture {
     }
 
     pub async fn frame(&mut self) -> Result<Vec<u8>> {
-        let mut pcm = vec![0; 352 * 2 * 2];
+        let mut pcm = vec![0; AUDIO_PACKET_BYTES];
         self.output
             .read_exact(&mut pcm)
             .await
             .context("System audio capture stopped")?;
         Ok(pcm)
+    }
+}
+
+impl MediaSource<Vec<u8>> for AudioCapture {
+    fn next(&mut self) -> impl std::future::Future<Output = Result<Vec<u8>>> + Send {
+        self.frame()
     }
 }
 
@@ -499,40 +467,6 @@ mod tests {
             "broken",
         ] {
             assert!(packet_size(line).is_err());
-        }
-    }
-
-    #[test]
-    fn video_frame_borrows_nals_from_the_original_packet_and_skips_aud() {
-        let packet = vec![
-            0, 0, 0, 1, 0x09, 0xf0, 0, 0, 1, 0x67, 5, 0, 0, 0, 1, 0x68, 8, 0, 0, 1, 0x65, 0, 0, 3,
-            1, 42,
-        ];
-        let original = packet.as_ptr();
-        let frame = VideoFrame::from_packet(packet).unwrap();
-        assert_eq!(frame.packet.as_ptr(), original);
-        assert_eq!(
-            frame.iter().collect::<Vec<_>>(),
-            vec![&[0x67, 5][..], &[0x68, 8][..], &[0x65, 0, 0, 3, 1, 42][..]]
-        );
-        assert_eq!(
-            frame.iter().next().unwrap().as_ptr(),
-            frame.packet[9..].as_ptr()
-        );
-    }
-
-    #[test]
-    fn video_frame_rejects_missing_start_codes_and_empty_nals() {
-        for packet in [
-            vec![],
-            vec![0x65, 1, 2],
-            vec![1, 0, 0, 1, 0x65],
-            vec![0, 0, 1],
-            vec![0, 0, 1, 0, 0, 1, 0x65],
-            vec![0, 0, 1, 0x09, 0xf0],
-            vec![0, 0, 1, 0x65, 0, 0, 1],
-        ] {
-            assert!(VideoFrame::from_packet(packet).is_err());
         }
     }
 
@@ -682,12 +616,5 @@ mod tests {
         })
         .await
         .expect("Static frames were held in the encoder output buffer");
-    }
-    #[test]
-    fn annex_b_supports_both_prefix_lengths() {
-        let data = [0, 0, 0, 1, 0x67, 5, 0, 0, 1, 0x68];
-        assert_eq!(start_code(&data, 0), Some((0, 4)));
-        assert_eq!(start_code(&data, 4), Some((6, 3)));
-        assert_eq!(start_code(&data[..3], 0), None);
     }
 }

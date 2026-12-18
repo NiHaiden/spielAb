@@ -1,6 +1,17 @@
 # Spielab
 
-A native Rust + GPUI app for sharing a Linux Wayland desktop with Apple TV, including system audio.
+Share a screen with Apple TV over AirPlay, including system audio. Spielab has two native apps built on one Rust AirPlay sender:
+
+- **Desktop** (Rust + GPUI): shares a Linux Wayland desktop.
+- **Android** (Kotlin + Jetpack Compose): shares an Android phone or tablet.
+
+| Folder | Contents |
+| --- | --- |
+| [`core/`](core/) | `spielab-core`: pairing, mirroring session setup, encryption and packetization. Platform-independent; apps feed it encoded H.264 and PCM. |
+| [`desktop/`](desktop/) | The Linux app, `spielab-cast` CLI, Plasma widget, packaging and scripts. |
+| [`android/`](android/) | The Android app (Gradle project) and its JNI bridge to the core in [`android/native/`](android/native/). |
+
+# Desktop
 
 ![Spielab sharing options in dark mode](docs/images/spielab.png)
 
@@ -38,18 +49,18 @@ cargo run --locked
 ### Install as a desktop app
 
 ```sh
-./scripts/install-desktop.sh
+./desktop/scripts/install-desktop.sh
 ```
 
-This builds a release and installs `spielab` and `spielab-cast` to `~/.local/bin`, along with a launcher entry and icon. On KDE Plasma it also adds a **Spielab Cast** system tray widget: pick a paired TV and click **Cast**. **Choose what to share…** opens the desktop picker, where you can pick a whole screen or a single app window. **Cast** reuses that choice and skips the picker. Remove everything with `./scripts/install-desktop.sh uninstall`.
+This builds a release and installs `spielab` and `spielab-cast` to `~/.local/bin`, along with a launcher entry and icon. On KDE Plasma it also adds a **Spielab Cast** system tray widget: pick a paired TV and click **Cast**. **Choose what to share…** opens the desktop picker, where you can pick a whole screen or a single app window. **Cast** reuses that choice and skips the picker. Remove everything with `./desktop/scripts/install-desktop.sh uninstall`.
 
 `spielab-cast` also works on its own: `spielab-cast list`, `spielab-cast start "TV name" --quality=1080p60`, and Ctrl+C to stop. Pair new receivers in the app first.
 
 Use **Disconnect / Cancel** at the top right, or Escape, to stop. **Settings → Appearance** controls dark mode. Disconnecting also removes any temporary extended display.
 
-Pairing and preferences live in `$XDG_STATE_HOME/spielab` or `~/.local/state/spielab`. Override with `SPIELAB_STATE_DIR`. The optional `./scripts/run.sh` uses the checkout's `.cargo-home` cache by default and reuses `.state` when present.
+Pairing and preferences live in `$XDG_STATE_HOME/spielab` or `~/.local/state/spielab`. Override with `SPIELAB_STATE_DIR`. The optional `./desktop/scripts/run.sh` uses the checkout's `.cargo-home` cache by default and reuses `.state` when present.
 
-For native Linux GUI builds, `build.rs` supplies a local linker symlink if the xkbcommon-x11 runtime is installed without its development symlink. No system files are modified.
+For native Linux GUI builds, `desktop/build.rs` supplies a local linker symlink if the xkbcommon-x11 runtime is installed without its development symlink. No system files are modified.
 
 ## Development
 
@@ -58,11 +69,34 @@ cargo test --locked --no-default-features
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
+These cover `core` and `desktop` (the workspace's default members); `core` also builds and tests on macOS.
+
 Additional ignored tests exercise real preprocessing, encoding and decoding, and provide packet timing diagnostics. Run them with `cargo test --locked --no-default-features -- --ignored`; they require GStreamer and FFmpeg, and the hardware test requires VA-API H.264 on `/dev/dri/renderD128`. Measurements and reproduction commands are in [Performance](docs/performance.md).
 
-CLI examples for discovery, pairing, and mirroring are in [`examples/`](examples/).
+CLI examples for discovery, pairing, and mirroring are in [`desktop/examples/`](desktop/examples/). `mirror --test --silent` streams a test card and silence, which needs only FFmpeg.
 
-## License and acknowledgments
+# Android
+
+Shares the phone's screen and app audio with the same receivers, with the same quality presets and playback buffers. Screen capture uses MediaProjection into a hardware H.264 encoder; audio uses AudioPlaybackCapture. The AirPlay session is the shared Rust core, loaded over JNI.
+
+- Android 10 or later. Rotation is letterboxed into the selected 16:9 size rather than restarting the stream.
+- Audio comes only from apps that allow capture (media, games). Others, and DRM-protected video, stay silent; secure windows show black. Without the microphone permission, which Android requires for any audio capture, the receiver gets silence.
+- Receivers are found with mDNS. **Add by address** covers networks where that doesn't reach them.
+- A Mac's built-in AirPlay Receiver works when **System Settings → General → AirDrop & Handoff → Allow AirPlay for** is set to **Anyone on the Same Network** or **Everyone**. **Current User** refuses other senders. Spielab uses HomeKit transient pairing for receivers that refuse code pairing.
+
+## Build
+
+Requirements: JDK 17+, the Android SDK with NDK 30.0.16248370, and Rust with the `aarch64-linux-android` and `x86_64-linux-android` targets (`rustup target add …`). Gradle builds the Rust library itself.
+
+```sh
+cd android
+./gradlew assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
+./gradlew installDebug    # onto a connected device or emulator
+```
+
+Gradle finds the SDK through `ANDROID_HOME` or `sdk.dir` in `android/local.properties`. If `cargo` on your `PATH` lacks the Android targets (e.g. a Homebrew Rust next to rustup), set `rust.path` there to a directory to put first on `PATH`, e.g. `rust.path=/opt/homebrew/opt/rustup/bin`. The JNI bridge logs to logcat under the `Spielab` tag.
+
+# License and acknowledgments
 
 [GPL-2.0-only](LICENSE). Built using [airplay2-rs](https://github.com/lmcgartland/airplay2-rs), with protocol references from [Doubletake](https://github.com/omarroth/doubletake) and [UxPlay](https://github.com/FDH2/UxPlay).
 

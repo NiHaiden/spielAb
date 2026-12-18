@@ -1,7 +1,7 @@
 //! AirPlay screen session (type 110 video and type 96 screen audio).
 //! Wire layout references: Doubletake's protocol implementation and UxPlay.
 use crate::{
-    media::{AudioCapture, VideoCapture, VideoFrame},
+    media::{MediaSource, VideoFrame},
     pairing::ControlSession,
     settings::LatencyMode,
 };
@@ -139,6 +139,7 @@ impl MirrorSession {
     ) -> Result<Self> {
         let secret = control
             .shared_secret
+            .clone()
             .context("Pair verification is required before mirroring")?;
         let local = control
             .transport
@@ -167,7 +168,7 @@ impl MirrorSession {
             ("isScreenMirroringSession", true.into()),
             ("timingProtocol", "PTP".into()),
             ("osBuildVersion", "13F69".into()),
-            ("model", "Linux".into()),
+            ("model", if cfg!(target_os = "android") { "Android" } else { "Linux" }.into()),
             ("name", "Spielab".into()),
             ("timingPeerInfo", peer.clone()),
             ("timingPeerList", Value::Array(vec![peer])),
@@ -199,8 +200,9 @@ impl MirrorSession {
             )
             .await??;
             let event_clock = clock.clone();
+            let event_secret = secret.clone();
             tasks.push(tokio::spawn(async move {
-                if let Err(error) = serve_events(socket, secret, event_clock).await {
+                if let Err(error) = serve_events(socket, event_secret, event_clock).await {
                     eprintln!("AirPlay event channel: {error:#}");
                 }
             }));
@@ -342,8 +344,8 @@ impl MirrorSession {
     pub async fn run(
         &mut self,
         control: &mut ControlSession,
-        mut video: VideoCapture,
-        mut audio: AudioCapture,
+        mut video: impl MediaSource<VideoFrame>,
+        mut audio: impl MediaSource<Vec<u8>>,
         progress: impl Fn(u64) + Send,
     ) -> Result<()> {
         enum Media {
@@ -355,7 +357,7 @@ impl MirrorSession {
         let video_send = send.clone();
         self.tasks.push(tokio::spawn(async move {
             loop {
-                let frame = match video.frame_packet().await {
+                let frame = match video.next().await {
                     Ok(frame) => Media::Video(Instant::now(), frame),
                     Err(e) => Media::Error(e),
                 };
@@ -367,7 +369,7 @@ impl MirrorSession {
         }));
         self.tasks.push(tokio::spawn(async move {
             loop {
-                let frame = match audio.frame().await {
+                let frame = match audio.next().await {
                     Ok(frame) => Media::Audio(Instant::now(), frame),
                     Err(e) => Media::Error(e),
                 };
@@ -414,7 +416,7 @@ impl MirrorSession {
                 },
                 _ = heartbeat.tick() => {
                     ensure!(video_frames > 0 || started.elapsed() < Duration::from_secs(15), "No video frames arrived from the selected screen; check the sharing permission and capture pipeline");
-                    ensure!(self.audio_origin.is_some() || started.elapsed() < Duration::from_secs(15), "No system audio frames arrived from PipeWire");
+                    ensure!(self.audio_origin.is_some() || started.elapsed() < Duration::from_secs(15), "No system audio frames arrived");
                     if video_frames > 0 {
                         let mut packet = [0;128]; packet[4] = 2; packet[6] = 0x1e;
                         Self::write_video(&mut self.video, &packet).await?;
@@ -726,7 +728,7 @@ fn event_headers(headers: &str) -> Result<(usize, Option<u32>)> {
 
 async fn serve_events(
     mut socket: TcpStream,
-    secret: [u8; 32],
+    secret: Vec<u8>,
     clock: Arc<Mutex<Clock>>,
 ) -> Result<()> {
     let mut cipher = ControlCipher::new(

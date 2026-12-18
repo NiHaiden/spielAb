@@ -123,26 +123,13 @@ impl Worker {
             Command::Connect(device) => {
                 self.reset().await;
                 self.emit(Event::Busy(format!("Connecting to {}…", device.name)));
-                let credentials = self.store.load(&device)?;
-                let mut session = ControlSession::open(*device).await?;
-                if let Some(credentials) = credentials {
-                    match session.verify(&credentials).await {
-                        Ok(()) => {
-                            self.authenticated = true;
-                            self.emit(Event::Authenticated(session.device.name.clone()));
-                        }
-                        Err(_) => {
-                            // Failed encrypted exchanges cannot safely reuse the transport.
-                            let device = session.device.clone();
-                            session.transport.close().await?;
-                            session = ControlSession::open(device).await?;
-                            session.request_pin().await?;
-                            self.emit(Event::PinRequired(session.device.name.clone()));
-                        }
-                    }
-                } else {
-                    session.request_pin().await?;
+                let (session, pin_required) =
+                    ControlSession::connect(*device, &self.store).await?;
+                if pin_required {
                     self.emit(Event::PinRequired(session.device.name.clone()));
+                } else {
+                    self.authenticated = true;
+                    self.emit(Event::Authenticated(session.device.name.clone()));
                 }
                 self.session = Some(session);
             }
@@ -191,12 +178,8 @@ impl Worker {
                 let mut old = self.session.take().context("Connect to Apple TV first")?;
                 let device = old.device.clone();
                 let _ = old.transport.close().await;
-                let credentials = self
-                    .store
-                    .load(&device)?
-                    .context("Pair with this receiver again")?;
-                let mut fresh = ControlSession::open(device).await?;
-                fresh.verify(&credentials).await?;
+                let (fresh, pin_required) = ControlSession::connect(device, &self.store).await?;
+                anyhow::ensure!(!pin_required, "Pair with this receiver again");
                 let session = self.session.insert(fresh);
                 let mut mirror = MirrorSession::setup_with_latency(
                     session,
